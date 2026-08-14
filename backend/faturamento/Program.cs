@@ -9,6 +9,16 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AngularApp", policy =>
+    {
+        policy.WithOrigins("http://localhost:4200")
+              .AllowAnyHeader()
+              .AllowAnyMethod();
+    });
+});
+
 var conn = builder.Configuration.GetConnectionString("Faturamento") ?? "server=localhost;user=root;password=;database=faturamento_db";
 
 builder.Services.AddDbContext<BillingDbContext>(options =>
@@ -29,6 +39,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+app.UseCors("AngularApp");
 app.MapControllers();
 
 app.Run();

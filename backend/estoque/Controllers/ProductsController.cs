@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Estoque.Data;
@@ -17,11 +18,28 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] Product dto)
+    public async Task<IActionResult> Create([FromBody] CreateProductRequest dto)
     {
-        _db.Products.Add(dto);
+        if (!ModelState.IsValid)
+            return ValidationProblem(ModelState);
+
+        var product = new Product
+        {
+            Code = dto.Code.Trim(),
+            Description = dto.Description.Trim(),
+            Balance = dto.Balance
+        };
+
+        _db.Products.Add(product);
         await _db.SaveChangesAsync();
-        return CreatedAtAction(nameof(GetById), new { id = dto.Id }, dto);
+        return CreatedAtAction(nameof(GetById), new { id = product.Id }, product);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> GetAll()
+    {
+        var products = await _db.Products.OrderBy(p => p.Id).ToListAsync();
+        return Ok(products);
     }
 
     [HttpGet("{id}")]
@@ -61,3 +79,14 @@ public class ProductsController : ControllerBase
 }
 
 public record ReserveItem(int ProductId, int Quantity);
+
+public class CreateProductRequest
+{
+    [Required]
+    public string Code { get; set; } = string.Empty;
+
+    [Required]
+    public string Description { get; set; } = string.Empty;
+
+    public int Balance { get; set; }
+}

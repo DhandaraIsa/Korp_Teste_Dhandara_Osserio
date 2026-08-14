@@ -43,6 +43,17 @@ public class InvoicesController : ControllerBase
         return CreatedAtAction(nameof(GetById), new { id = invoice.Id }, invoice);
     }
 
+    [HttpGet]
+    public async Task<IActionResult> GetAll()
+    {
+        var invoices = await _db.Invoices
+            .Include(i => i.Items)
+            .OrderBy(i => i.Id)
+            .ToListAsync();
+
+        return Ok(invoices);
+    }
+
     [HttpGet("{id}")]
     public async Task<IActionResult> GetById(int id)
     {

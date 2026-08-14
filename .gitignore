@@ -6,6 +6,18 @@
 /out-tsc
 /bazel-out
 
+# .NET build artifacts
+**/bin/
+**/obj/
+**/.vs/
+**/.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.pdb
+*.cache
+
 # Node
 /node_modules
 npm-debug.log
@@ -29,7 +41,7 @@ yarn-error.log
 !.vscode/mcp.json
 .history/*
 
-# Miscellaneous
+# Angular / frontend cache
 /.angular/cache
 .sass-cache/
 /connect.lock
@@ -42,3 +54,8 @@ __screenshots__/
 # System files
 .DS_Store
 Thumbs.db
+
+# Local env / secrets
+.env
+.env.*
+*.local

@@ -7,5 +7,6 @@ export class ApiConfig {
   estoqueBase = (window as any).__estoqueBase || 'http://localhost:5001';
 
   get produtos() { return `${this.estoqueBase}/api/products`; }
-  get notas() { return `${this.faturamentoBase}/api/notas`; }
+  get
+  notas() { return `${this.faturamentoBase}/api/notas`; }
 }
