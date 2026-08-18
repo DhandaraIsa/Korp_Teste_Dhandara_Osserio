@@ -1,9 +1,10 @@
-import { Component } from '@angular/core';
+import {Component,ChangeDetectorRef} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { InvoiceService } from '../../services/invoice.service';
+import { InvoiceService } from '../../core/services/invoice.service';
 import { ProductService } from '../../services/product.service';
 import { InvoiceCreateDto } from '../../models/invoice.model';
+import { finalize } from 'rxjs';
 
 @Component({
   selector: 'app-invoices',
@@ -58,6 +59,8 @@ import { InvoiceCreateDto } from '../../models/invoice.model';
               ⚠️ Quantidade excede o saldo disponível ({{ getSelectedProduct(it.productId)?.balance }} und.)
             </small>
           </div>
+
+          <button type="button" class="delete-btn" (click)="removeItem(i)" title="Excluir este item">✕</button>
         </div>
 
         <div class="builder-actions">
@@ -88,14 +91,30 @@ import { InvoiceCreateDto } from '../../models/invoice.model';
             <div class="invoice-actions">
               <button class="ghost-btn" type="button">Ver detalhes</button>
               <button
+                *ngIf="n.status === 'ABERTA'"
+                class="delete-invoice-btn"
+                type="button"
+                [disabled]="excluindoNotaId === n.id"
+                (click)="excluirNota(n)"
+              >
+                {{
+                  excluindoNotaId === n.id
+                    ? 'Excluindo...'
+                    : 'Excluir'
+                }}
+              </button>
+              <button
                 class="action-btn"
                 type="button"
                 [disabled]="n.status !== 'ABERTA' || !n.items?.length || processingNoteId === n.id"
                 [title]="n.status !== 'ABERTA' ? 'Nota processada' : (!n.items?.length ? 'Nota sem itens para imprimir' : 'Imprimir nota')"
                 (click)="print(n)"
+
               >
                 {{ processingNoteId === n.id ? 'Processando...' : (n.status === 'ABERTA' && n.items?.length ? 'Imprimir' : 'Nota processada') }}
+
               </button>
+
             </div>
           </li>
         </ul>
@@ -127,7 +146,10 @@ import { InvoiceCreateDto } from '../../models/invoice.model';
     small { font-size: .75rem; color: #64748b; }
     .available-info { color: #16a34a; font-weight: 600; }
     .error-msg { color: #dc2626; font-weight: 600; }
-    .invoice-item { display: grid; grid-template-columns: minmax(220px, 1.5fr) minmax(120px, 0.6fr); gap: 16px; padding: 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; }
+    .invoice-item { display: grid; grid-template-columns: minmax(220px, 1.5fr) minmax(120px, 0.6fr) auto; gap: 16px; padding: 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; align-items: start; }
+    .delete-btn { border: none; background: #fee2e2; color: #dc2626; border-radius: 8px; width: 36px; height: 36px; cursor: pointer; font-weight: bold; font-size: 1.2rem; padding: 0; display: flex; align-items: center; justify-content: center; margin-top: 24px; transition: all 0.2s; }
+    .delete-btn:hover { background: #fecaca; transform: scale(1.1); }
+    .delete-btn:active { transform: scale(0.95); }
     .empty-state { display: grid; place-items: center; gap: 16px; padding: 32px 18px; border: 1px dashed #cbd5e1; border-radius: 16px; background: #f8fafc; text-align: center; color: #334155; }
     .empty-state p { margin: 0; font-size: 1.1rem; font-weight: 600; }
     .list-panel { border-top: 1px solid #e2e8f0; padding-top: 22px; }
@@ -140,7 +162,10 @@ import { InvoiceCreateDto } from '../../models/invoice.model';
     .status-open { background: #fef3c7; color: #92400e; }
     .status-closed { background: #dcfce7; color: #166534; }
     .invoice-meta { display: flex; flex-wrap: wrap; gap: 16px; color: #475569; font-size: .82rem; }
-    .invoice-actions { display: flex; align-items: center; gap: 10px; }
+    .invoice-actions { display: flex; align-items: center; gap: 10px;border: 1px }
+    .delete-invoice-btn { border: 1px solid #dc2626; border-radius: 10px; padding: 8px 12px; font-weight: 700; background: #ffffff; color: #dc2626; cursor: pointer; transition: 0.2s ease; }
+    .delete-invoice-btn:hover:not(:disable) { background: #dc2626; color: #ffffff; }
+    .delete-invoice-btn:disabled {opacity: 0,5: cursor: not-allowed; }
     @media (max-width: 900px) { .invoice-item { grid-template-columns: 1fr; } }
     @media (max-width: 640px) { .page-card { padding: 18px; } .page-header, .items-toolbar, .invoice-card, .builder-actions { flex-direction: column; align-items: flex-start; } .invoice-heading, .invoice-meta, .invoice-actions { width: 100%; } .invoice-actions { justify-content: space-between; } }
   `]
@@ -148,33 +173,49 @@ import { InvoiceCreateDto } from '../../models/invoice.model';
 export class InvoicesPage {
   products: any[] = [];
   notas: any[] = [];
+
   showCreateForm = false;
   processingNoteId: number | null = null;
+  excluindoNotaId: number | null = null;
 
   model: InvoiceCreateDto = { items: [] };
 
-  constructor(private invoiceSvc: InvoiceService, private productSvc: ProductService) {
-    this.loadProducts();
-    this.loadNotas();
-  }
+  constructor(
+    private invoiceSvc: InvoiceService,
+    private productSvc: ProductService,
+    private cdr: ChangeDetectorRef
+  ) {
+  this.loadProducts();
+  this.loadNotas();
+}
 
   loadProducts() {
-    this.productSvc.list().subscribe(r => this.products = r || []);
-  }
+  this.productSvc.list().subscribe(r => {
+    this.products = r || [];
+
+    this.cdr.detectChanges();
+  });
+}
 
   loadNotas() {
-    this.invoiceSvc.list().subscribe(r => {
-      this.notas = r || [];
-      if (!this.notas.length) {
-        this.showCreateForm = false;
-      }
-    });
-    // Also reload products to sync balance after invoice operations
-    setTimeout(() => this.loadProducts(), 500);
+  this.invoiceSvc.list().subscribe(r => {
+    this.notas = r || [];
+
+    if (!this.notas.length) {
+      this.showCreateForm = false;
+    }
+
+    this.cdr.detectChanges();
+  });
+
+  setTimeout(() => {
+    this.loadProducts();
+  }, 500);
   }
 
   openCreateForm() {
     this.showCreateForm = true;
+
     if (!this.model.items.length) {
       this.addItem();
     }
@@ -187,7 +228,21 @@ export class InvoicesPage {
 
   addItem() {
     const defaultProduct = this.products[0];
-    this.model.items.push({ productId: defaultProduct?.id ?? 0, quantity: 1 });
+
+    this.model.items.push({
+      productId: defaultProduct?.id ?? 0,
+      quantity: 1
+    });
+  }
+
+  removeItem(index: number) {
+    if (this.model.items.length > 1) {
+      this.model.items.splice(index, 1);
+    } else {
+      alert(
+        'Você deve manter pelo menos um item na nota fiscal.'
+      );
+    }
   }
 
   create() {
@@ -195,80 +250,268 @@ export class InvoicesPage {
       this.addItem();
     }
 
-    // Validate all quantities
-    const invalidItems = this.model.items.filter(it => this.isQuantityInvalid(it));
+    const invalidItems = this.model.items.filter(
+      it => this.isQuantityInvalid(it)
+    );
+
     if (invalidItems.length > 0) {
-      alert('⚠️ Existem itens com quantidade maior que o saldo disponível. Ajuste as quantidades.');
+      alert(
+        '⚠️ Existem itens com quantidade maior que o saldo disponível. Ajuste as quantidades.'
+      );
       return;
     }
 
-    this.invoiceSvc.create(this.model).subscribe(() => {
-      this.model = { items: [] };
-      this.showCreateForm = false;
-      this.loadNotas();
-    });
-  }
-
-  print(n: any) {
-    if (n.status !== 'ABERTA' || !n.items?.length) {
-      console.warn('Cannot print invoice - status or items invalid:', n);
-      return;
-    }
-
-    this.processingNoteId = n.id;
-    console.log('Starting print for invoice ID:', n.id);
-
-    this.invoiceSvc.print(n.id).subscribe({
-      next: (result) => {
-        console.log('Print successful, received:', result);
-        this.processingNoteId = null;
+    this.invoiceSvc.create(this.model).subscribe({
+      next: () => {
+        this.model = { items: [] };
+        this.showCreateForm = false;
         this.loadNotas();
       },
+
       error: (err) => {
-        console.error('Print error:', err);
-        this.processingNoteId = null;
-        const message = err?.error?.message || err?.message || 'Não foi possível imprimir a nota.';
+        console.error(
+          'Erro ao criar nota:',
+          err
+        );
+
+        const message =
+          err?.error?.message ||
+          err?.message ||
+          'Não foi possível criar a nota.';
+
         alert(message);
-      },
-      complete: () => {
-        console.log('Print observable completed');
       }
     });
   }
+
+    print(n: any): void {
+      if (
+        n.status !== 'ABERTA' ||
+        !n.items?.length
+      ) {
+        console.warn(
+          'Cannot print invoice - status or items invalid:',
+          n
+        );
+        return;
+      }
+
+      this.processingNoteId = n.id;
+
+      console.log(
+        'Starting print for invoice ID:',
+        n.id
+      );
+
+      this.invoiceSvc
+        .print(n.id)
+        .pipe(
+          finalize(() => {
+            // Sempre remove o estado "Processando..."
+            this.processingNoteId = null;
+          })
+        )
+        .subscribe({
+          next: () => {
+            console.log(
+              'Nota processada com sucesso.'
+            );
+
+            // Atualiza imediatamente o status na tela
+            n.status = 'FECHADA';
+
+            // Recarrega as notas para confirmar os dados do backend
+            this.loadNotas();
+
+            // Recarrega os produtos para atualizar o saldo
+            this.loadProducts();
+          },
+
+      error: (err) => {
+        console.error(
+          'Erro ao imprimir nota:',
+          err
+        );
+
+        const message =
+          err?.error?.message ||
+          err?.message ||
+          'Não foi possível processar a nota.';
+
+        alert(message);
+      }
+    });
+  }
+
+  excluirNota(nota: any): void {
+  if (nota.status !== 'ABERTA') {
+    alert(
+      'Somente notas abertas podem ser excluídas.'
+    );
+    return;
+  }
+
+  const numeroFormatado = Number(
+    nota.numero
+  )
+    .toString()
+    .padStart(6, '0');
+
+  const confirmou = confirm(
+    `Deseja realmente excluir a NF #${numeroFormatado}?`
+  );
+
+  if (!confirmou) {
+    return;
+  }
+
+  this.excluindoNotaId = nota.id;
+
+  // Atualiza imediatamente para mostrar "Excluindo..."
+  this.cdr.detectChanges();
+
+  this.invoiceSvc
+    .excluirNota(nota.id)
+    .subscribe({
+      next: () => {
+
+        // Remove a nota da lista
+        this.notas = this.notas.filter(
+          n => n.id !== nota.id
+        );
+
+        // Remove o estado de loading
+        this.excluindoNotaId = null;
+
+        console.log(
+          `NF #${numeroFormatado} excluída com sucesso.`
+        );
+
+        // FORÇA a atualização da tela imediatamente
+        this.cdr.detectChanges();
+      },
+
+      error: (err) => {
+        console.error(
+          'Erro ao excluir nota:',
+          err
+        );
+
+        this.excluindoNotaId = null;
+
+        // Atualiza a tela mesmo em caso de erro
+        this.cdr.detectChanges();
+
+        if (err.status === 409) {
+          alert(
+            'Notas fechadas não podem ser excluídas.'
+          );
+          return;
+        }
+
+        if (err.status === 404) {
+          alert(
+            'Nota fiscal não encontrada.'
+          );
+          return;
+        }
+
+        const message =
+          err?.error?.message ||
+          'Não foi possível excluir a nota.';
+
+        alert(message);
+      }
+    });
+}
 
   getItemCount(n: any): number {
     return n.items?.length ?? 0;
   }
 
   getTotalUnits(n: any): number {
-    return (n.items ?? []).reduce((sum: number, item: any) => sum + Number(item.quantity || 0), 0);
+    return (n.items ?? []).reduce(
+      (
+        sum: number,
+        item: any
+      ) =>
+        sum +
+        Number(item.quantity || 0),
+      0
+    );
   }
 
-  formatInvoiceNumber(numero: number | string): string {
-    return `NF #${Number(numero).toString().padStart(6, '0')}`;
+  formatInvoiceNumber(
+    numero: number | string
+  ): string {
+    return `NF #${Number(numero)
+      .toString()
+      .padStart(6, '0')}`;
   }
 
-  formatDate(value: string | null | undefined): string {
-    if (!value) return 'Data indisponível';
+  formatDate(
+    value: string | null | undefined
+  ): string {
+    if (!value) {
+      return 'Data indisponível';
+    }
+
     const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return value;
-    return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(date);
+
+    if (Number.isNaN(date.getTime())) {
+      return value;
+    }
+
+    return new Intl.DateTimeFormat(
+      'pt-BR',
+      {
+        dateStyle: 'short',
+        timeStyle: 'short'
+      }
+    ).format(date);
   }
 
-  getSelectedProduct(productId: number): any {
-    return this.products.find(p => p.id === productId);
+  getSelectedProduct(
+    productId: number
+  ): any {
+    return this.products.find(
+      p => p.id === productId
+    );
   }
 
-  isQuantityInvalid(item: any): boolean {
-    const product = this.getSelectedProduct(item.productId);
-    return product && Number(item.quantity) > product.balance;
+  isQuantityInvalid(
+    item: any
+  ): boolean {
+    const product =
+      this.getSelectedProduct(
+        item.productId
+      );
+
+    return !!product &&
+      Number(item.quantity) >
+        product.balance;
   }
 
-  validateQuantity(item: any, index: number): void {
-    const product = this.getSelectedProduct(item.productId);
-    if (product && Number(item.quantity) > product.balance) {
-      console.warn(`Quantidade excede o saldo. Ajustando para ${product.balance}`);
-      item.quantity = product.balance;
+  validateQuantity(
+    item: any,
+    index: number
+  ): void {
+    const product =
+      this.getSelectedProduct(
+        item.productId
+      );
+
+    if (
+      product &&
+      Number(item.quantity) >
+        product.balance
+    ) {
+      console.warn(
+        `Quantidade excede o saldo. Ajustando para ${product.balance}`
+      );
+
+      item.quantity =
+        product.balance;
     }
   }
 }

@@ -79,11 +79,44 @@ public class InvoicesController : ControllerBase
             return StatusCode((int)res.StatusCode, new { message = "Falha ao reservar estoque", detail = text });
         }
 
-        inv.Status = "FECHADA";
-        await _db.SaveChangesAsync();
-
-        return Ok(inv);
+      inv.Status = "FECHADA";
+      await _db.SaveChangesAsync();
+      return NoContent();
     }
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> DeleteInvoice(
+    int id,
+    CancellationToken cancellationToken)
+{
+    var nota = await _db.Invoices
+        .Include(n => n.Items)
+        .FirstOrDefaultAsync(
+            n => n.Id == id,
+            cancellationToken
+        );
+
+    if (nota is null)
+    {
+        return NotFound(new
+        {
+            message = "Nota fiscal não encontrada."
+        });
+    }
+
+    if (nota.Status == "FECHADA")
+    {
+        return Conflict(new
+        {
+            message = "Notas fiscais fechadas não podem ser excluídas."
+        });
+    }
+
+    _db.Invoices.Remove(nota);
+
+    await _db.SaveChangesAsync(cancellationToken);
+
+    return NoContent();
+}
 }
 
 public record InvoiceCreateDto(List<InvoiceItemDto> Items);

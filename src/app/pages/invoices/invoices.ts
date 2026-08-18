@@ -5,5 +5,6 @@ import { Component } from '@angular/core';
   imports: [],
   templateUrl: './invoices.html',
   styleUrl: './invoices.css',
+
 })
 export class Invoices {}
