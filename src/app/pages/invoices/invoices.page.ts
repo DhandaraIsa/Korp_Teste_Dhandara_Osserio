@@ -34,13 +34,29 @@ import { InvoiceCreateDto } from '../../models/invoice.model';
           <div class="field">
             <label>Produto</label>
             <select [(ngModel)]="it.productId" name="product-{{i}}">
-              <option *ngFor="let p of products" [value]="p.id">{{ p.description }}</option>
+              <option *ngFor="let p of products" [value]="p.id">
+                {{ p.description }} ({{ p.balance }} und. em estoque)
+              </option>
             </select>
+            <small *ngIf="getSelectedProduct(it.productId)" class="available-info">
+              Saldo disponível: <strong>{{ getSelectedProduct(it.productId)?.balance }}</strong> unidades
+            </small>
           </div>
 
           <div class="field">
             <label>Quantidade</label>
-            <input type="number" min="1" [(ngModel)]="it.quantity" name="qty-{{i}}" />
+            <input
+              type="number"
+              min="1"
+              [max]="getSelectedProduct(it.productId)?.balance || 1"
+              [(ngModel)]="it.quantity"
+              name="qty-{{i}}"
+              (change)="validateQuantity(it, i)"
+              [class.invalid]="isQuantityInvalid(it)"
+            />
+            <small *ngIf="isQuantityInvalid(it)" class="error-msg">
+              ⚠️ Quantidade excede o saldo disponível ({{ getSelectedProduct(it.productId)?.balance }} und.)
+            </small>
           </div>
         </div>
 
@@ -106,6 +122,11 @@ import { InvoiceCreateDto } from '../../models/invoice.model';
     label { font-size: .76rem; font-weight: 700; color: #475569; letter-spacing: .02em; }
     select, input { width: 100%; border: 1px solid #dbe3f0; background: #f8fafc; border-radius: 12px; padding: 12px 14px; color: #0f172a; }
     select:focus, input:focus { outline: none; border-color: #4f46e5; box-shadow: 0 0 0 3px rgba(79,70,229,.12); }
+    input.invalid { border-color: #dc2626; background: #fef2f2; }
+    input.invalid:focus { box-shadow: 0 0 0 3px rgba(220,38,38,.12); }
+    small { font-size: .75rem; color: #64748b; }
+    .available-info { color: #16a34a; font-weight: 600; }
+    .error-msg { color: #dc2626; font-weight: 600; }
     .invoice-item { display: grid; grid-template-columns: minmax(220px, 1.5fr) minmax(120px, 0.6fr); gap: 16px; padding: 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; }
     .empty-state { display: grid; place-items: center; gap: 16px; padding: 32px 18px; border: 1px dashed #cbd5e1; border-radius: 16px; background: #f8fafc; text-align: center; color: #334155; }
     .empty-state p { margin: 0; font-size: 1.1rem; font-weight: 600; }
@@ -137,7 +158,9 @@ export class InvoicesPage {
     this.loadNotas();
   }
 
-  loadProducts() { this.productSvc.list().subscribe(r => this.products = r || []); }
+  loadProducts() {
+    this.productSvc.list().subscribe(r => this.products = r || []);
+  }
 
   loadNotas() {
     this.invoiceSvc.list().subscribe(r => {
@@ -146,6 +169,8 @@ export class InvoicesPage {
         this.showCreateForm = false;
       }
     });
+    // Also reload products to sync balance after invoice operations
+    setTimeout(() => this.loadProducts(), 500);
   }
 
   openCreateForm() {
@@ -170,6 +195,13 @@ export class InvoicesPage {
       this.addItem();
     }
 
+    // Validate all quantities
+    const invalidItems = this.model.items.filter(it => this.isQuantityInvalid(it));
+    if (invalidItems.length > 0) {
+      alert('⚠️ Existem itens com quantidade maior que o saldo disponível. Ajuste as quantidades.');
+      return;
+    }
+
     this.invoiceSvc.create(this.model).subscribe(() => {
       this.model = { items: [] };
       this.showCreateForm = false;
@@ -179,19 +211,27 @@ export class InvoicesPage {
 
   print(n: any) {
     if (n.status !== 'ABERTA' || !n.items?.length) {
+      console.warn('Cannot print invoice - status or items invalid:', n);
       return;
     }
 
     this.processingNoteId = n.id;
+    console.log('Starting print for invoice ID:', n.id);
+
     this.invoiceSvc.print(n.id).subscribe({
-      next: () => {
+      next: (result) => {
+        console.log('Print successful, received:', result);
         this.processingNoteId = null;
         this.loadNotas();
       },
       error: (err) => {
+        console.error('Print error:', err);
         this.processingNoteId = null;
-        console.error('Erro ao imprimir a nota:', err);
-        alert(err?.error?.message ?? 'Não foi possível imprimir a nota.');
+        const message = err?.error?.message || err?.message || 'Não foi possível imprimir a nota.';
+        alert(message);
+      },
+      complete: () => {
+        console.log('Print observable completed');
       }
     });
   }
@@ -213,5 +253,22 @@ export class InvoicesPage {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return value;
     return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(date);
+  }
+
+  getSelectedProduct(productId: number): any {
+    return this.products.find(p => p.id === productId);
+  }
+
+  isQuantityInvalid(item: any): boolean {
+    const product = this.getSelectedProduct(item.productId);
+    return product && Number(item.quantity) > product.balance;
+  }
+
+  validateQuantity(item: any, index: number): void {
+    const product = this.getSelectedProduct(item.productId);
+    if (product && Number(item.quantity) > product.balance) {
+      console.warn(`Quantidade excede o saldo. Ajustando para ${product.balance}`);
+      item.quantity = product.balance;
+    }
   }
 }
