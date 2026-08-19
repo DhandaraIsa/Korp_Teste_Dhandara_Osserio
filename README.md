@@ -1,235 +1,598 @@
-📄 README.md
+# Sistema de Emissão de Notas Fiscais
 
-# 🧾 Sistema de Emissão de Notas Fiscais
+Projeto técnico desenvolvido para demonstrar a construção de uma aplicação de **emissão e gerenciamento de notas fiscais**, utilizando **Angular no frontend**, **ASP.NET Core com C# no backend** e **MySQL** para persistência dos dados.
 
-Aplicação web desenvolvida com **Angular + ASP.NET Core (C#)** seguindo uma arquitetura baseada em **microsserviços**, com persistência em **MySQL**.
-
-O sistema permite o cadastro de produtos, criação de notas fiscais, controle de estoque e integração entre serviços.
+A solução foi estruturada utilizando arquitetura de **microsserviços**, separando as responsabilidades de estoque e faturamento.
 
 ---
 
-## 🚀 Tecnologias utilizadas
+## 📌 Objetivo
 
-### Frontend
+O sistema permite realizar o cadastro de produtos, controlar o saldo disponível em estoque, criar notas fiscais com múltiplos itens e processar essas notas, realizando automaticamente a baixa dos produtos utilizados.
 
-- Angular
-- TypeScript
-- RxJS
-- HttpClient
-- CSS (estilização própria)
-
-### Backend
-
-- ASP.NET Core (Minimal API)
-- Entity Framework Core
-- LINQ
-- Pomelo.EntityFrameworkCore.MySql
-
-### Banco de Dados
-
-- MySQL (via Laragon)
-- HeidiSQL (gerenciamento)
+O projeto também contempla comunicação entre microsserviços, persistência real em banco de dados e tratamento de falhas.
 
 ---
 
 ## 🏗️ Arquitetura
 
-A aplicação foi dividida em dois microsserviços:
+A aplicação foi dividida em três partes principais:
 
-### 📦 1. Serviço de Estoque
+```text
+Frontend Angular
+        │
+        ├───────────────┐
+        │               │
+        ▼               ▼
+Microsserviço       Microsserviço
+de Estoque          de Faturamento
+porta 5001          porta 5002
+        │               │
+        └───────┬───────┘
+                ▼
+              MySQL
+```
+
+### Microsserviço de Estoque
 
 Responsável por:
 
 - Cadastro de produtos
+- Consulta de produtos
 - Controle de saldo
+- Exclusão de produtos
 - Reserva/baixa de estoque
+- Validação da disponibilidade dos produtos
 
-### 🧾 2. Serviço de Faturamento
+Execução:
+
+```text
+http://localhost:5001
+```
+
+Endpoint principal:
+
+```text
+http://localhost:5001/api/products
+```
+
+### Microsserviço de Faturamento
 
 Responsável por:
 
 - Criação de notas fiscais
-- Adição de itens
-- Controle de status (ABERTA / FECHADA)
+- Numeração sequencial
+- Consulta das notas
+- Inclusão de múltiplos produtos
+- Processamento das notas
+- Alteração do status de ABERTA para FECHADA
+- Exclusão de notas abertas
 - Comunicação com o serviço de estoque
+
+Execução:
+
+```text
+http://localhost:5002
+```
+
+Endpoint principal:
+
+```text
+http://localhost:5002/api/notas
+```
 
 ---
 
-## 🔄 Comunicação entre serviços
+## ✨ Funcionalidades
 
-A comunicação entre os microsserviços é feita via **HTTP (REST)**.
+### Cadastro de Produtos
+
+Cada produto possui:
+
+- Código
+- Descrição
+- Saldo disponível
+
+O produto é armazenado no banco de dados e posteriormente pode ser utilizado em uma nota fiscal.
+
+Também é possível excluir produtos cadastrados.
+
+---
+
+### Cadastro de Notas Fiscais
+
+O sistema permite criar notas contendo um ou mais produtos.
+
+Cada nota possui:
+
+- Numeração sequencial
+- Status
+- Data de criação
+- Produtos
+- Quantidades
+
+Toda nova nota é criada inicialmente com o status:
+
+```text
+ABERTA
+```
+
+A aplicação também valida a quantidade informada de acordo com o saldo disponível no estoque.
+
+Caso a quantidade seja superior ao saldo, a criação da nota é bloqueada e o usuário recebe um aviso.
+
+---
+
+## 🧾 Processamento da Nota Fiscal
+
+As notas abertas possuem a ação **Imprimir**.
+
+Ao processar uma nota:
+
+1. O botão apresenta o estado `Processando...`
+2. O microsserviço de Faturamento solicita a baixa ao microsserviço de Estoque
+3. O saldo dos produtos é atualizado
+4. A nota passa de `ABERTA` para `FECHADA`
+5. Uma nota fechada não pode ser processada novamente
 
 Exemplo:
 
-- O serviço de faturamento chama o endpoint:
+```text
+Saldo inicial: 10 unidades
 
-POST /api/products/reserve
+Quantidade utilizada na nota: 2
 
-no serviço de estoque para realizar a baixa dos produtos.
+Saldo após processamento: 8 unidades
+```
 
 ---
 
-## 📊 Funcionalidades implementadas
+## 🔎 Detalhes das Notas
+
+A aplicação possui a opção **Ver detalhes**, permitindo visualizar:
+
+- Produtos da nota
+- Quantidade de cada produto
+- Quantidade total de itens
+- Total de unidades
+- Saldo atual do produto
+
+---
+
+## 🗑️ Exclusões
+
+O sistema permite excluir:
 
 ### Produtos
 
-- Cadastro de produtos
-- Listagem de produtos
-- Controle de saldo
+Produtos cadastrados podem ser removidos através da tela de produtos.
 
 ### Notas fiscais
 
-- Criação de nota fiscal
-- Numeração sequencial
-- Status inicial: **ABERTA**
-- Adição de itens
-- Impressão de nota (simulada)
-- Alteração automática para **FECHADA**
-- Impedimento de reprocessamento de notas fechadas
+Somente notas com status:
+
+```text
+ABERTA
+```
+
+podem ser excluídas.
+
+Notas fechadas são protegidas contra exclusão.
 
 ---
 
-## ⚙️ Regras de negócio
+## ⚠️ Tratamento de Falhas
 
-- Apenas notas com status **ABERTA** podem ser processadas
-- Ao imprimir a nota:
-- o sistema realiza a baixa no estoque
-- o status muda para **FECHADA**
-- Não é permitido:
-- criar produto sem código ou descrição
-- inserir saldo negativo
-- adicionar itens inválidos
-- processar nota já fechada
+A comunicação entre os microsserviços possui tratamento de falhas.
 
----
+Caso o serviço de Estoque esteja indisponível durante o processamento de uma nota, o serviço de Faturamento captura a falha e retorna uma resposta adequada.
 
-## 🔁 Ciclos de vida do Angular
+Exemplo de retorno:
 
-Foi utilizado principalmente:
+```text
+503 Service Unavailable
+```
 
-### `ngOnInit()`
+O usuário recebe uma mensagem informando que o serviço de estoque está temporariamente indisponível.
 
-- Carregar lista de produtos
-- Carregar lista de notas fiscais
+Nesse cenário:
+
+- A nota permanece ABERTA
+- O estoque não é alterado
+- Nenhuma operação parcial é concluída
+- A operação pode ser realizada novamente após o serviço voltar
 
 ---
 
-## 🔗 Uso de RxJS
+## 🛠️ Tecnologias Utilizadas
 
-O RxJS foi utilizado através do `HttpClient`, que retorna **Observables**.
+### Frontend
+
+- Angular 21
+- TypeScript
+- HTML
+- CSS
+- Angular Forms
+- Angular HttpClient
+- RxJS
+
+### Backend
+
+- C#
+- ASP.NET Core Web API
+- Entity Framework Core
+- LINQ
+- IHttpClientFactory
+- Pomelo.EntityFrameworkCore.MySql
+
+### Banco de Dados
+
+- MySQL
+
+### Ferramentas utilizadas durante o desenvolvimento
+
+- Visual Studio Code
+- DBeaver
+- Git
+- GitHub
+- npm
+- NuGet
+
+---
+
+## 🎨 Interface
+
+Não foi utilizada biblioteca visual externa como:
+
+- Angular Material
+- Bootstrap
+- PrimeNG
+- Tailwind CSS
+
+A interface foi desenvolvida utilizando **HTML e CSS próprio**, incluindo:
+
+- Menu lateral
+- Cards
+- Formulários
+- Botões
+- Indicadores de status
+- Estados de carregamento
+- Validações visuais
+- Layout responsivo
+
+---
+
+## 🔄 RxJS
+
+O projeto utiliza **RxJS** para operações assíncronas realizadas pelo frontend.
+
+As requisições HTTP retornam `Observables`, tratados utilizando `subscribe`.
+
+Também foi utilizado o operador:
+
+```typescript
+finalize()
+```
+
+para garantir a finalização dos estados de carregamento, independentemente de sucesso ou erro da operação.
 
 Exemplo:
 
-```ts
-this.http.get(...).subscribe({
-next: (data) => { ... },
-error: (err) => { ... }
+```typescript
+this.invoiceSvc.print(n.id).pipe(
+  finalize(() => {
+    this.processingNoteId = null;
+  })
+).subscribe({
+  next: () => {
+    this.loadNotas();
+    this.loadProducts();
+  },
+  error: (err) => {
+    console.error(err);
+  }
 });
+```
 
-Utilizado para:
+---
 
-consumo de APIs
-tratamento de respostas assíncronas
-tratamento de erros
-📦 Gerenciamento de dependências
-Frontend
+## 🔁 Ciclo de Vida do Angular
 
-Gerenciado via:
+Na implementação atual, não foi necessário utilizar hooks específicos como `ngOnInit`.
 
-package.json
-Backend (.NET)
+O carregamento inicial dos dados ocorre durante a criação dos componentes, através dos serviços injetados no construtor.
 
-Gerenciado via:
+Exemplo:
 
-.csproj
-🧠 Uso de LINQ (C#)
+```typescript
+constructor(
+  private svc: ProductService,
+  private cdr: ChangeDetectorRef
+) {
+  this.load();
+}
+```
 
-LINQ foi utilizado para:
+---
 
-consultas ao banco
-validação de dados
-geração de sequência de notas
-manipulação de listas
+## 🔍 Utilização de LINQ
+
+LINQ é utilizado no backend para transformação de coleções e consultas realizadas através do Entity Framework Core.
+
+Exemplo de transformação dos itens recebidos:
+
+```csharp
+invoice.Items = dto.Items
+    .Select(i => new InvoiceItem
+    {
+        ProductId = i.ProductId,
+        Quantity = i.Quantity
+    })
+    .ToList();
+```
+
+Também é utilizado nas consultas ao banco:
+
+```csharp
+var invoices = await _db.Invoices
+    .Include(i => i.Items)
+    .OrderBy(i => i.Id)
+    .ToListAsync();
+```
+
+---
+
+## 🚨 Tratamento de Erros no Backend
+
+O backend utiliza códigos HTTP apropriados para representar diferentes situações.
 
 Exemplos:
 
-db.Products.Where(p => ids.Contains(p.Id))
-db.Products.Any(p => p.Code == code)
-db.Notas.Max(n => n.Numero)
-⚠️ Tratamento de erros
-Backend
-Validação de campos obrigatórios
-Validação de saldo
-Tratamento de produtos inexistentes
-Tratamento de falha entre microsserviços
-Retornos HTTP adequados:
-400 (BadRequest)
-404 (NotFound)
-409 (Conflict)
-500 (Problem)
-Frontend
-Tratamento de erros via subscribe
-Exibição de mensagens ao usuário
-🧪 Simulação de falhas
+```text
+400 Bad Request
+Operação ou dados inválidos
 
-Foi implementada uma simulação de erro no serviço de estoque para testar:
+404 Not Found
+Registro não encontrado
 
-indisponibilidade de microsserviço
-resiliência do faturamento
-🗄️ Banco de dados
-Tabelas principais
-Produtos
-Id
-Code
-Description
-Balance
-Notas Fiscais
-Id
-Numero
-Status
-Itens da Nota
-Id
-ProdutoId
-Quantidade
-▶️ Como executar o projeto
-1. Subir o MySQL (Laragon)
-2. Backend - Estoque
+409 Conflict
+Conflito de regra de negócio ou persistência
+
+503 Service Unavailable
+Microsserviço temporariamente indisponível
+```
+
+Também são utilizados blocos `try/catch` para tratamento de exceções.
+
+Exemplo:
+
+```csharp
+try
+{
+    await _db.SaveChangesAsync();
+}
+catch (DbUpdateException)
+{
+    return Conflict(new
+    {
+        message = "Conflito ao criar nota."
+    });
+}
+```
+
+---
+
+## 📦 Gerenciamento de Dependências
+
+### Angular
+
+As dependências do frontend são gerenciadas pelo **npm** através dos arquivos:
+
+```text
+package.json
+package-lock.json
+```
+
+### C#
+
+As dependências dos microsserviços são gerenciadas pelo **NuGet** e declaradas nos arquivos:
+
+```text
+Estoque.csproj
+Faturamento.csproj
+```
+
+Como o projeto foi implementado utilizando C#, o gerenciamento de dependências em Golang não se aplica.
+
+---
+
+## 🗄️ Persistência de Dados
+
+Os dados são persistidos fisicamente em um banco de dados **MySQL**.
+
+O acesso ao banco é realizado através do:
+
+```text
+Entity Framework Core
++
+Pomelo.EntityFrameworkCore.MySql
+```
+
+Durante o desenvolvimento, o banco foi administrado utilizando o **DBeaver**.
+
+---
+
+## 📁 Estrutura Simplificada
+
+```text
+Korp_Teste_Dhandara_Osserio/
+│
+├── backend/
+│   │
+│   ├── estoque/
+│   │   ├── Controllers/
+│   │   ├── Data/
+│   │   ├── Models/
+│   │   ├── Migrations/
+│   │   └── Program.cs
+│   │
+│   └── faturamento/
+│       ├── Controllers/
+│       ├── Data/
+│       ├── Models/
+│       ├── Services/
+│       ├── Migrations/
+│       └── Program.cs
+│
+├── src/
+│   └── app/
+│       ├── core/
+│       ├── models/
+│       ├── pages/
+│       │   ├── products/
+│       │   └── invoices/
+│       └── services/
+│
+├── package.json
+├── angular.json
+└── README.md
+```
+
+---
+
+# ▶️ Como executar
+
+## Pré-requisitos
+
+É necessário possuir instalado:
+
+- Node.js
+- npm
+- .NET SDK
+- MySQL
+
+---
+
+## 1. Banco de dados
+
+Inicie o servidor MySQL e configure as connection strings dos microsserviços nos respectivos arquivos:
+
+```text
+backend/estoque/appsettings.json
+backend/faturamento/appsettings.json
+```
+
+---
+
+## 2. Microsserviço de Estoque
+
+No terminal:
+
+```bash
 cd backend/estoque
-dotnet run
-3. Backend - Faturamento
+dotnet run --urls http://localhost:5001
+```
+
+O serviço estará disponível em:
+
+```text
+http://localhost:5001
+```
+
+---
+
+## 3. Microsserviço de Faturamento
+
+Abra outro terminal:
+
+```bash
 cd backend/faturamento
-dotnet run
-4. Frontend
-cd frontend
+dotnet run --urls http://localhost:5002
+```
+
+O serviço estará disponível em:
+
+```text
+http://localhost:5002
+```
+
+---
+
+## 4. Frontend Angular
+
+Na raiz do projeto:
+
+```bash
 npm install
-ng serve
+ng serve --port 4200
+```
 
 Acesse:
 
+```text
 http://localhost:4200
-🌐 Endpoints principais
-Estoque
-GET /api/products
-POST /api/products
-POST /api/products/reserve
-Faturamento
-POST /api/notas
-POST /api/notas/{id}/itens
-POST /api/notas/{id}/fechar
-GET /api/notas
-📌 Considerações finais
-
-O projeto atende aos requisitos propostos:
-
-Uso de Angular
-Persistência em banco de dados
-Arquitetura com microsserviços
-Comunicação entre serviços
-Regras de negócio implementadas
-Tratamento de erros
-
-👩‍💻 Autora
-
-Desenvolvido por Dhandara Osserio
 ```
-#Korp_Teste_Dhandara_Osserio
+
+---
+
+## ✅ Fluxo Principal
+
+```text
+Cadastrar Produto
+       ↓
+Produto disponível no Estoque
+       ↓
+Criar Nota Fiscal
+       ↓
+Nota criada como ABERTA
+       ↓
+Adicionar produto e quantidade
+       ↓
+Processar / Imprimir Nota
+       ↓
+Faturamento comunica com Estoque
+       ↓
+Saldo do produto é reduzido
+       ↓
+Nota passa para FECHADA
+```
+
+---
+
+## 🧪 Cenário de Falha
+
+Para testar a comunicação entre microsserviços:
+
+1. Crie uma nota e mantenha seu status como `ABERTA`
+2. Interrompa o microsserviço de Estoque
+3. Tente processar a nota
+4. O sistema deverá informar que o serviço está indisponível
+5. A nota deverá permanecer `ABERTA`
+6. Inicie novamente o serviço de Estoque
+7. Processe novamente a nota
+
+Após a recuperação do serviço, a operação poderá ser concluída normalmente.
+
+---
+
+## 📌 Requisitos Opcionais
+
+Os requisitos opcionais de:
+
+- Inteligência Artificial
+- Tratamento avançado de concorrência
+- Idempotência formal
+
+não fazem parte da implementação atual.
+
+O projeto prioriza os requisitos obrigatórios propostos no desafio.
+
+---
+
+## 👩‍💻 Autora
+
+Projeto desenvolvido por **Dhandara Osserio**.
+
+Desenvolvido como projeto técnico para avaliação de conhecimentos em:
+
+**Angular • C# • ASP.NET Core • Microsserviços • MySQL • Entity Framework Core • RxJS • LINQ**
