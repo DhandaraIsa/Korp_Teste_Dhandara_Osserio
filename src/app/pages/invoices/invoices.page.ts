@@ -369,45 +369,29 @@ export class InvoicesPage {
       n.id
     );
 
-    this.invoiceSvc
-      .print(n.id)
-      .pipe(
-        finalize(() => {
-          // Sempre remove o estado "Processando..."
-          this.processingNoteId = null;
-        })
-      )
-      .subscribe({
-        next: () => {
-          console.log(
-            'Nota processada com sucesso.'
-          );
+   this.invoiceSvc.print(n.id).pipe(
+  finalize(() => {
+    this.processingNoteId = null;
+  })
+).subscribe({
+  next: () => {
+    console.log('Nota processada com sucesso.');
 
-          // Atualiza imediatamente o status na tela
-          n.status = 'FECHADA';
+    n.status = 'FECHADA';
 
-          // Recarrega as notas para confirmar os dados do backend
-          this.loadNotas();
+    this.loadNotas();
+    this.loadProducts();
+  },
 
-          // Recarrega os produtos para atualizar o saldo
-          this.loadProducts();
-        },
+  error: (err) => {
+    console.error('Erro ao imprimir nota:', err);
 
-        error: (err) => {
-          console.error(
-            'Erro ao imprimir nota:',
-            err
-          );
+    const message = err?.error?.message || err?.message || 'Não foi possível processar a nota.';
 
-          const message =
-            err?.error?.message ||
-            err?.message ||
-            'Não foi possível processar a nota.';
-
-          alert(message);
-        }
-      });
+    alert(message);
   }
+});
+}
 
   excluirNota(nota: any): void {
     if (nota.status !== 'ABERTA') {
