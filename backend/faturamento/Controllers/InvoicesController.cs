@@ -63,26 +63,75 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpPost("{id}/imprimir")]
-    public async Task<IActionResult> Print(int id)
-    {
-        var inv = await _db.Invoices.Include(i => i.Items).FirstOrDefaultAsync(i => i.Id == id);
-        if (inv == null) return NotFound();
-        if (inv.Status != "ABERTA") return BadRequest(new { message = "Nota não está ABERTA." });
+public async Task<IActionResult> Print(int id)
+{
+    var inv = await _db.Invoices
+        .Include(i => i.Items)
+        .FirstOrDefaultAsync(i => i.Id == id);
 
-        // call estoque service to reserve items
+    if (inv == null)
+    {
+        return NotFound(new
+        {
+            message = "Nota fiscal não encontrada."
+        });
+    }
+
+    if (inv.Status != "ABERTA")
+    {
+        return BadRequest(new
+        {
+            message = "Apenas notas abertas podem ser processadas."
+        });
+    }
+
+    try
+    {
         var client = _http.CreateClient("estoque");
-        var payload = inv.Items.Select(i => new { productId = i.ProductId, quantity = i.Quantity }).ToArray();
-        var res = await client.PostAsJsonAsync("/api/products/reserve", payload);
+
+        var payload = inv.Items
+            .Select(i => new
+            {
+                productId = i.ProductId,
+                quantity = i.Quantity
+            })
+            .ToArray();
+
+        var res = await client.PostAsJsonAsync(
+            "/api/products/reserve",
+            payload
+        );
+
         if (!res.IsSuccessStatusCode)
         {
             var text = await res.Content.ReadAsStringAsync();
-            return StatusCode((int)res.StatusCode, new { message = "Falha ao reservar estoque", detail = text });
+
+            return StatusCode(
+                (int)res.StatusCode,
+                new
+                {
+                    message = "Não foi possível realizar a baixa no estoque.",
+                    detail = text
+                }
+            );
         }
 
-      inv.Status = "FECHADA";
-      await _db.SaveChangesAsync();
-      return NoContent();
+        inv.Status = "FECHADA";
+        await _db.SaveChangesAsync();
+
+        return Ok(inv);
     }
+    catch (HttpRequestException)
+    {
+        return StatusCode(
+            StatusCodes.Status503ServiceUnavailable,
+            new
+            {
+                message = "Serviço de estoque indisponível. A nota não foi processada. Tente novamente em instantes."
+            }
+        );
+    }
+}
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> DeleteInvoice(
     int id,
