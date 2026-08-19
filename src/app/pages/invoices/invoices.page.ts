@@ -11,116 +11,172 @@ import { finalize } from 'rxjs';
   standalone: true,
   imports: [CommonModule, FormsModule],
   template: `
-    <section class="page-card">
-      <div class="page-header">
-        <div>
-          <p class="eyebrow">Operação</p>
-          <h2>Notas fiscais</h2>
-        </div>
-        <span class="pill">{{ notas.length }} registradas</span>
+<section class="page-card">
+
+  <div class="page-header">
+    <div>
+      <p class="eyebrow">Operação</p>
+      <h2>Notas fiscais</h2>
+    </div>
+
+    <span class="pill">{{ notas.length }} registradas</span>
+  </div>
+
+  <div *ngIf="!notas.length && !showCreateForm" class="empty-state">
+    <p>Nenhuma nota fiscal cadastrada.</p>
+    <button class="primary-btn" type="button" (click)="openCreateForm()">+ Criar nota</button>
+  </div>
+
+  <div *ngIf="showCreateForm || notas.length" class="invoice-builder">
+
+    <div class="items-toolbar">
+      <h3>Criar nota</h3>
+      <button class="secondary-btn" type="button" (click)="addItem()">Adicionar item</button>
+    </div>
+
+    <div *ngFor="let it of model.items; let i = index" class="invoice-item">
+
+      <div class="field">
+        <label>Produto</label>
+
+        <select [(ngModel)]="it.productId" name="product-{{ i }}">
+          <option *ngFor="let p of products" [ngValue]="p.id" [disabled]="p.balance <= 0">
+            #{{ p.id }} · {{ p.code }} - {{ p.description }} ({{ p.balance }} und.)
+          </option>
+        </select>
+
+        <small *ngIf="getSelectedProduct(it.productId)" class="available-info">
+          Saldo disponível:
+          <strong>{{ getSelectedProduct(it.productId)?.balance }}</strong> unidades
+        </small>
       </div>
 
-      <div *ngIf="!notas.length && !showCreateForm" class="empty-state">
-        <p>Nenhuma nota fiscal cadastrada.</p>
-        <button class="primary-btn" type="button" (click)="openCreateForm()">+ Criar nota</button>
+      <div class="field">
+        <label>Quantidade</label>
+
+        <input
+          type="number"
+          min="1"
+          [max]="getSelectedProduct(it.productId)?.balance || 1"
+          [(ngModel)]="it.quantity"
+          name="qty-{{ i }}"
+          (change)="validateQuantity(it, i)"
+          [class.invalid]="isQuantityInvalid(it)"
+        />
+
+        <small *ngIf="isQuantityInvalid(it)" class="error-msg">
+          ⚠️ Quantidade excede o saldo disponível ({{ getSelectedProduct(it.productId)?.balance }} und.)
+        </small>
       </div>
 
-      <div *ngIf="showCreateForm || notas.length" class="invoice-builder">
-        <div class="items-toolbar">
-          <h3>Criar nota</h3>
-          <button class="secondary-btn" type="button" (click)="addItem()">Adicionar item</button>
-        </div>
+      <button type="button" class="delete-btn" (click)="removeItem(i)" title="Excluir este item">✕</button>
 
-        <div *ngFor="let it of model.items; let i = index" class="invoice-item">
-          <div class="field">
-            <label>Produto</label>
-            <select [(ngModel)]="it.productId" name="product-{{i}}">
-              <option *ngFor="let p of products" [value]="p.id">
-                {{ p.description }} ({{ p.balance }} und. em estoque)
-              </option>
-            </select>
-            <small *ngIf="getSelectedProduct(it.productId)" class="available-info">
-              Saldo disponível: <strong>{{ getSelectedProduct(it.productId)?.balance }}</strong> unidades
-            </small>
+    </div>
+
+    <div class="builder-actions">
+      <button class="primary-btn" type="button" (click)="create()">Criar nota</button>
+      <button *ngIf="!notas.length" class="ghost-btn" type="button" (click)="closeCreateForm()">Cancelar</button>
+    </div>
+
+  </div>
+
+  <div *ngIf="notas.length" class="list-panel">
+
+    <h3>Notas existentes</h3>
+
+    <ul class="item-list">
+
+      <li *ngFor="let n of notas" class="invoice-card">
+
+        <div class="invoice-main">
+
+          <div class="invoice-heading">
+            <strong>{{ formatInvoiceNumber(n.numero) }}</strong>
+
+            <span
+              class="status-badge"
+              [class.status-open]="n.status === 'ABERTA'"
+              [class.status-closed]="n.status === 'FECHADA'"
+            >
+              {{ n.status }}
+            </span>
           </div>
 
-          <div class="field">
-            <label>Quantidade</label>
-            <input
-              type="number"
-              min="1"
-              [max]="getSelectedProduct(it.productId)?.balance || 1"
-              [(ngModel)]="it.quantity"
-              name="qty-{{i}}"
-              (change)="validateQuantity(it, i)"
-              [class.invalid]="isQuantityInvalid(it)"
-            />
-            <small *ngIf="isQuantityInvalid(it)" class="error-msg">
-              ⚠️ Quantidade excede o saldo disponível ({{ getSelectedProduct(it.productId)?.balance }} und.)
-            </small>
+          <div class="invoice-meta">
+            <span>Quantidade de itens: <strong>{{ getItemCount(n) }}</strong></span>
+            <span>Total de unidades: <strong>{{ getTotalUnits(n) }}</strong></span>
+            <span>Data de criação: <strong>{{ formatDate(n.createdAt) }}</strong></span>
           </div>
 
-          <button type="button" class="delete-btn" (click)="removeItem(i)" title="Excluir este item">✕</button>
         </div>
 
-        <div class="builder-actions">
-          <button class="primary-btn" type="button" (click)="create()">Criar nota</button>
-          <button *ngIf="!notas.length" class="ghost-btn" type="button" (click)="closeCreateForm()">Cancelar</button>
+        <div class="invoice-actions">
+
+          <button class="ghost-btn" type="button" (click)="toggleDetalhes(n)">
+            {{ detalhesNotaId === n.id ? 'Ocultar detalhes' : 'Ver detalhes' }}
+          </button>
+
+          <button
+            *ngIf="n.status === 'ABERTA'"
+            class="delete-invoice-btn"
+            type="button"
+            [disabled]="excluindoNotaId === n.id"
+            (click)="excluirNota(n)"
+          >
+            {{ excluindoNotaId === n.id ? 'Excluindo...' : 'Excluir' }}
+          </button>
+
+          <button
+            class="action-btn"
+            type="button"
+            [disabled]="n.status !== 'ABERTA' || !n.items?.length || processingNoteId === n.id"
+            [title]="n.status !== 'ABERTA'
+              ? 'Nota processada'
+              : (!n.items?.length ? 'Nota sem itens para imprimir' : 'Imprimir nota')"
+            (click)="print(n)"
+          >
+            {{
+              processingNoteId === n.id
+                ? 'Processando...'
+                : (n.status === 'ABERTA' && n.items?.length ? 'Imprimir' : 'Nota processada')
+            }}
+          </button>
+
         </div>
-      </div>
 
-      <div *ngIf="notas.length" class="list-panel">
-        <h3>Notas existentes</h3>
-        <ul class="item-list">
-          <li *ngFor="let n of notas" class="invoice-card">
-            <div class="invoice-main">
-              <div class="invoice-heading">
-                <strong>{{ formatInvoiceNumber(n.numero) }}</strong>
-                <span class="status-badge" [class.status-open]="n.status === 'ABERTA'" [class.status-closed]="n.status === 'FECHADA'">
-                  {{ n.status }}
-                </span>
-              </div>
+        <div *ngIf="detalhesNotaId === n.id" class="invoice-details">
 
-              <div class="invoice-meta">
-                <span>Quantidade de itens: <strong>{{ getItemCount(n) }}</strong></span>
-                <span>Total de unidades: <strong>{{ getTotalUnits(n) }}</strong></span>
-                <span>Data de criação: <strong>{{ formatDate(n.createdAt) }}</strong></span>
-              </div>
+          <h4>Itens da nota</h4>
+
+          <div *ngFor="let item of n.items" class="detail-item">
+
+            <div class="detail-product">
+              <strong>{{ getProductDescription(item.productId) }}</strong>
+              <small>Produto #{{ item.productId }}</small>
             </div>
 
-            <div class="invoice-actions">
-              <button class="ghost-btn" type="button">Ver detalhes</button>
-              <button
-                *ngIf="n.status === 'ABERTA'"
-                class="delete-invoice-btn"
-                type="button"
-                [disabled]="excluindoNotaId === n.id"
-                (click)="excluirNota(n)"
-              >
-                {{
-                  excluindoNotaId === n.id
-                    ? 'Excluindo...'
-                    : 'Excluir'
-                }}
-              </button>
-              <button
-                class="action-btn"
-                type="button"
-                [disabled]="n.status !== 'ABERTA' || !n.items?.length || processingNoteId === n.id"
-                [title]="n.status !== 'ABERTA' ? 'Nota processada' : (!n.items?.length ? 'Nota sem itens para imprimir' : 'Imprimir nota')"
-                (click)="print(n)"
-
-              >
-                {{ processingNoteId === n.id ? 'Processando...' : (n.status === 'ABERTA' && n.items?.length ? 'Imprimir' : 'Nota processada') }}
-
-              </button>
-
+            <div class="detail-values">
+              <span>Quantidade na nota: <strong>{{ item.quantity }}</strong></span>
+              <span>Saldo atual: <strong>{{ getProductBalance(item.productId) }} unidades</strong></span>
             </div>
-          </li>
-        </ul>
-      </div>
-    </section>
-  `,
+
+          </div>
+
+          <div class="detail-summary">
+            <span>Total de itens: <strong>{{ getItemCount(n) }}</strong></span>
+            <span>Total de unidades: <strong>{{ getTotalUnits(n) }}</strong></span>
+          </div>
+
+        </div>
+
+      </li>
+
+    </ul>
+
+  </div>
+
+</section>
+`,
   styles: [`
     :host { display: block; }
     .page-card { background: rgba(255,255,255,0.9); border: 1px solid rgba(148,163,184,.2); border-radius: 22px; box-shadow: 0 20px 45px rgba(15,23,42,.08); padding: 28px; }
@@ -177,6 +233,8 @@ export class InvoicesPage {
   showCreateForm = false;
   processingNoteId: number | null = null;
   excluindoNotaId: number | null = null;
+  detalhesNotaId: number | null = null;
+  excluindoProdutoId: number | null = null;
 
   model: InvoiceCreateDto = { items: [] };
 
@@ -185,32 +243,31 @@ export class InvoicesPage {
     private productSvc: ProductService,
     private cdr: ChangeDetectorRef
   ) {
-  this.loadProducts();
-  this.loadNotas();
-}
+    this.loadProducts();
+    this.loadNotas();
+  }
 
   loadProducts() {
-  this.productSvc.list().subscribe(r => {
-    this.products = r || [];
-
-    this.cdr.detectChanges();
-  });
-}
+    this.productSvc.list().subscribe(r => {
+      this.products = r || [];
+      this.cdr.detectChanges();
+    });
+  }
 
   loadNotas() {
-  this.invoiceSvc.list().subscribe(r => {
-    this.notas = r || [];
+    this.invoiceSvc.list().subscribe(r => {
+      this.notas = r || [];
 
-    if (!this.notas.length) {
-      this.showCreateForm = false;
-    }
+      if (!this.notas.length) {
+        this.showCreateForm = false;
+      }
 
-    this.cdr.detectChanges();
-  });
+      this.cdr.detectChanges();
+    });
 
-  setTimeout(() => {
-    this.loadProducts();
-  }, 500);
+    setTimeout(() => {
+      this.loadProducts();
+    }, 500);
   }
 
   openCreateForm() {
@@ -227,13 +284,22 @@ export class InvoicesPage {
   }
 
   addItem() {
-    const defaultProduct = this.products[0];
+  const defaultProduct = this.products.find(
+    product => Number(product.balance) > 0
+  );
 
-    this.model.items.push({
-      productId: defaultProduct?.id ?? 0,
-      quantity: 1
-    });
+  if (!defaultProduct) {
+    alert(
+      'Não há produtos com saldo disponível para adicionar à nota.'
+    );
+    return;
   }
+
+  this.model.items.push({
+    productId: defaultProduct.id,
+    quantity: 1
+  });
+}
 
   removeItem(index: number) {
     if (this.model.items.length > 1) {
@@ -284,145 +350,157 @@ export class InvoicesPage {
     });
   }
 
-    print(n: any): void {
-      if (
-        n.status !== 'ABERTA' ||
-        !n.items?.length
-      ) {
-        console.warn(
-          'Cannot print invoice - status or items invalid:',
-          n
-        );
-        return;
-      }
-
-      this.processingNoteId = n.id;
-
-      console.log(
-        'Starting print for invoice ID:',
-        n.id
+  print(n: any): void {
+    if (
+      n.status !== 'ABERTA' ||
+      !n.items?.length
+    ) {
+      console.warn(
+        'Cannot print invoice - status or items invalid:',
+        n
       );
+      return;
+    }
 
-      this.invoiceSvc
-        .print(n.id)
-        .pipe(
-          finalize(() => {
-            // Sempre remove o estado "Processando..."
-            this.processingNoteId = null;
-          })
-        )
-        .subscribe({
-          next: () => {
-            console.log(
-              'Nota processada com sucesso.'
-            );
+    this.processingNoteId = n.id;
 
-            // Atualiza imediatamente o status na tela
-            n.status = 'FECHADA';
+    console.log(
+      'Starting print for invoice ID:',
+      n.id
+    );
 
-            // Recarrega as notas para confirmar os dados do backend
-            this.loadNotas();
+    this.invoiceSvc
+      .print(n.id)
+      .pipe(
+        finalize(() => {
+          // Sempre remove o estado "Processando..."
+          this.processingNoteId = null;
+        })
+      )
+      .subscribe({
+        next: () => {
+          console.log(
+            'Nota processada com sucesso.'
+          );
 
-            // Recarrega os produtos para atualizar o saldo
-            this.loadProducts();
-          },
+          // Atualiza imediatamente o status na tela
+          n.status = 'FECHADA';
 
-      error: (err) => {
-        console.error(
-          'Erro ao imprimir nota:',
-          err
-        );
+          // Recarrega as notas para confirmar os dados do backend
+          this.loadNotas();
 
-        const message =
-          err?.error?.message ||
-          err?.message ||
-          'Não foi possível processar a nota.';
+          // Recarrega os produtos para atualizar o saldo
+          this.loadProducts();
+        },
 
-        alert(message);
-      }
-    });
+        error: (err) => {
+          console.error(
+            'Erro ao imprimir nota:',
+            err
+          );
+
+          const message =
+            err?.error?.message ||
+            err?.message ||
+            'Não foi possível processar a nota.';
+
+          alert(message);
+        }
+      });
   }
 
   excluirNota(nota: any): void {
-  if (nota.status !== 'ABERTA') {
-    alert(
-      'Somente notas abertas podem ser excluídas.'
+    if (nota.status !== 'ABERTA') {
+      alert(
+        'Somente notas abertas podem ser excluídas.'
+      );
+      return;
+    }
+
+    const numeroFormatado = Number(
+      nota.numero
+    )
+      .toString()
+      .padStart(6, '0');
+
+    const confirmou = confirm(
+      `Deseja realmente excluir a NF #${numeroFormatado}?`
     );
-    return;
+
+    if (!confirmou) {
+      return;
+    }
+
+    this.excluindoNotaId = nota.id;
+
+    // Atualiza imediatamente para mostrar "Excluindo..."
+    this.cdr.detectChanges();
+
+    this.invoiceSvc
+      .excluirNota(nota.id)
+      .subscribe({
+        next: () => {
+          // Remove a nota da lista
+          this.notas = this.notas.filter(
+            n => n.id !== nota.id
+          );
+
+          // Remove o estado de loading
+          this.excluindoNotaId = null;
+
+          console.log(
+            `NF #${numeroFormatado} excluída com sucesso.`
+          );
+
+          // Força atualização da tela
+          this.cdr.detectChanges();
+        },
+
+        error: (err) => {
+          console.error(
+            'Erro ao excluir nota:',
+            err
+          );
+
+          this.excluindoNotaId = null;
+
+          // Atualiza a tela mesmo em caso de erro
+          this.cdr.detectChanges();
+
+          if (err.status === 409) {
+            alert(
+              'Notas fechadas não podem ser excluídas.'
+            );
+            return;
+          }
+
+          
+          
+
+          if (err.status === 404) {
+            alert(
+              'Nota fiscal não encontrada.'
+            );
+            return;
+          }
+
+          const message =
+            err?.error?.message ||
+            'Não foi possível excluir a nota.';
+
+          alert(message);
+        }
+      });
   }
 
-  const numeroFormatado = Number(
-    nota.numero
-  )
-    .toString()
-    .padStart(6, '0');
-
-  const confirmou = confirm(
-    `Deseja realmente excluir a NF #${numeroFormatado}?`
-  );
-
-  if (!confirmou) {
-    return;
+    toggleDetalhes(nota: any): void {
+  if (this.detalhesNotaId === nota.id) {
+    this.detalhesNotaId = null;
+  } else {
+    this.detalhesNotaId = nota.id;
   }
 
-  this.excluindoNotaId = nota.id;
-
-  // Atualiza imediatamente para mostrar "Excluindo..."
   this.cdr.detectChanges();
-
-  this.invoiceSvc
-    .excluirNota(nota.id)
-    .subscribe({
-      next: () => {
-
-        // Remove a nota da lista
-        this.notas = this.notas.filter(
-          n => n.id !== nota.id
-        );
-
-        // Remove o estado de loading
-        this.excluindoNotaId = null;
-
-        console.log(
-          `NF #${numeroFormatado} excluída com sucesso.`
-        );
-
-        // FORÇA a atualização da tela imediatamente
-        this.cdr.detectChanges();
-      },
-
-      error: (err) => {
-        console.error(
-          'Erro ao excluir nota:',
-          err
-        );
-
-        this.excluindoNotaId = null;
-
-        // Atualiza a tela mesmo em caso de erro
-        this.cdr.detectChanges();
-
-        if (err.status === 409) {
-          alert(
-            'Notas fechadas não podem ser excluídas.'
-          );
-          return;
-        }
-
-        if (err.status === 404) {
-          alert(
-            'Nota fiscal não encontrada.'
-          );
-          return;
-        }
-
-        const message =
-          err?.error?.message ||
-          'Não foi possível excluir a nota.';
-
-        alert(message);
-      }
-    });
 }
 
   getItemCount(n: any): number {
@@ -435,11 +513,17 @@ export class InvoicesPage {
         sum: number,
         item: any
       ) =>
-        sum +
-        Number(item.quantity || 0),
+        sum + Number(item.quantity || 0),
       0
     );
   }
+  getProductBalance(productId: number): number {
+  const product = this.products.find(
+    p => p.id === productId
+  );
+
+  return Number(product?.balance ?? 0);
+}
 
   formatInvoiceNumber(
     numero: number | string
@@ -478,6 +562,13 @@ export class InvoicesPage {
       p => p.id === productId
     );
   }
+  getProductDescription(productId: number): string {
+  const product = this.products.find(
+    p => p.id === productId
+  );
+
+  return product?.description || `Produto #${productId}`;
+}
 
   isQuantityInvalid(
     item: any
@@ -487,9 +578,10 @@ export class InvoicesPage {
         item.productId
       );
 
-    return !!product &&
-      Number(item.quantity) >
-        product.balance;
+    return (
+      !!product &&
+      Number(item.quantity) > product.balance
+    );
   }
 
   validateQuantity(
@@ -503,15 +595,13 @@ export class InvoicesPage {
 
     if (
       product &&
-      Number(item.quantity) >
-        product.balance
+      Number(item.quantity) > product.balance
     ) {
       console.warn(
         `Quantidade excede o saldo. Ajustando para ${product.balance}`
       );
 
-      item.quantity =
-        product.balance;
+      item.quantity = product.balance;
     }
   }
 }

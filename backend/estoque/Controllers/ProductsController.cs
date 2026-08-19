@@ -49,6 +49,31 @@ public class ProductsController : ControllerBase
         if (p == null) return NotFound();
         return Ok(p);
     }
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> DeleteProduct(
+    int id,
+    CancellationToken cancellationToken)
+  {
+    var product = await _db.Products
+        .FirstOrDefaultAsync(
+            p => p.Id == id,
+            cancellationToken
+        );
+
+    if (product is null)
+    {
+        return NotFound(new
+        {
+            message = "Produto não encontrado."
+        });
+    }
+
+    _db.Products.Remove(product);
+
+    await _db.SaveChangesAsync(cancellationToken);
+
+    return NoContent();
+}
 
     // Reserve endpoint used by faturamento when printing
     [HttpPost("reserve")]

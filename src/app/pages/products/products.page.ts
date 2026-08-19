@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ProductService } from '../../services/product.service';
@@ -36,19 +36,37 @@ import { Product } from '../../models/product.model';
 
         <button class="primary-btn" type="submit">Adicionar produto</button>
       </form>
+<div class="list-panel">
+  <h3>Lista de produtos</h3>
 
-      <div class="list-panel">
-        <h3>Lista de produtos</h3>
-        <ul class="item-list">
-          <li *ngFor="let p of products">
-            <div class="item-meta">
-              <strong>#{{ p.id }} · {{ p.code }}</strong>
-              <span>{{ p.description }}</span>
-            </div>
-            <span class="balance">{{ p.balance }} und.</span>
-          </li>
-        </ul>
+  <ul class="item-list">
+    <li *ngFor="let p of products">
+
+      <div class="item-meta">
+        <strong>#{{ p.id }} · {{ p.code }}</strong>
+        <span>{{ p.description }}</span>
       </div>
+
+      <div class="product-actions">
+        <span class="balance">{{ p.balance }} und.</span>
+
+        <button
+          class="delete-product-btn"
+          type="button"
+          [disabled]="excluindoProdutoId === p.id"
+          (click)="excluirProduto(p)"
+        >
+          {{
+            excluindoProdutoId === p.id
+              ? 'Excluindo...'
+              : 'Excluir'
+          }}
+        </button>
+      </div>
+
+    </li>
+  </ul>
+</div>
     </section>
   `,
   styles: [`
@@ -72,6 +90,11 @@ import { Product } from '../../models/product.model';
     .item-meta strong { font-size: .84rem; color: #0f172a; }
     .item-meta span { color: #475569; font-size: .82rem; }
     .balance { font-weight: 700; color: #0f172a; white-space: nowrap; }
+    .product-actions { display: flex; align-items: center; gap: 12px; }
+    .balance { font-weight: 700; color: #0f172a; white-space: nowrap; }
+    .delete-product-btn { border: 1px solid #dc2626; background: #ffffff; color: #dc2626; border-radius: 8px; padding: 7px 10px; font-weight: 700; cursor: pointer; transition: 0.2s ease; }
+    .delete-product-btn:hover:not(:disabled) { background: #dc2626; color: #ffffff; }
+    .delete-product-btn:disabled { opacity: 0.5; cursor: not-allowed; }
     @media (max-width: 900px) { .form-grid { grid-template-columns: 1fr; } }
     @media (max-width: 640px) { .page-card { padding: 18px; } .page-header { flex-direction: column; align-items: flex-start; } .item-list li { flex-direction: column; align-items: flex-start; } }
   `]
@@ -79,16 +102,84 @@ import { Product } from '../../models/product.model';
 export class ProductsPage {
   products: Product[] = [];
   model: Product = { code: '', description: '', balance: 0 };
+  excluindoProdutoId: number | null = null;
 
-  constructor(private svc: ProductService) {
-    this.load();
-  }
+
+  constructor(
+  private svc: ProductService,
+  private cdr: ChangeDetectorRef
+  ) {
+  this.load();
+}
 
   load() {
-    this.svc.list().subscribe(r => this.products = r || []);
-  }
+  this.svc.list().subscribe(r => {
+    this.products = r || [];
+    this.cdr.detectChanges();
+  });
+}
 
   create() {
     this.svc.create(this.model).subscribe(() => { this.model = { code: '', description: '', balance: 0 }; this.load(); });
   }
+
+  
+excluirProduto(produto: Product): void {
+  const confirmou = confirm(
+    `Deseja realmente excluir "${produto.description}"?`
+  );
+
+  if (!confirmou) {
+    return;
+  }
+
+  this.excluindoProdutoId = produto.id ?? null;
+
+  // Mostra "Excluindo..." imediatamente
+  this.cdr.detectChanges();
+
+  this.svc
+    .excluirProduto(produto.id!)
+    .subscribe({
+      next: () => {
+        // Remove o produto da lista
+        this.products = this.products.filter(
+          p => p.id !== produto.id
+        );
+
+        // Remove o estado "Excluindo..."
+        this.excluindoProdutoId = null;
+
+        // Atualiza a tela imediatamente
+        this.cdr.detectChanges();
+
+        console.log(
+          `Produto "${produto.description}" excluído com sucesso.`
+        );
+      },
+
+      error: (err) => {
+        console.error(
+          'Erro ao excluir produto:',
+          err
+        );
+
+        this.excluindoProdutoId = null;
+
+        // Atualiza a tela mesmo em caso de erro
+        this.cdr.detectChanges();
+
+        if (err.status === 404) {
+          alert('Produto não encontrado.');
+          return;
+        }
+
+        const message =
+          err?.error?.message ||
+          'Não foi possível excluir o produto.';
+
+        alert(message);
+      }
+    });
+}
 }
